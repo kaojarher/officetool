@@ -631,7 +631,7 @@ function renderSheet(){
     html+='<div class="row-num-cell">'+(r+1)+'</div>';
     for(var c=0;c<cols;c++){
       var val=state.sheetData[r][c]||'';
-      var cls='cell'+(val.startsWith('=')?'  formula':'');
+      var cls='cell'+(val.startsWith('=')?' formula':'');
       html+='<input class="'+cls+'" data-r="'+r+'" data-c="'+c+
             '" value="'+val.replace(/"/g,'&quot;')+
             '" onkeydown="cellKeyDown(event,'+r+','+c+')" onfocus="cellFocus('+r+','+c+')" onblur="cellBlur('+r+','+c+')" oninput="cellInput(this,'+r+','+c+')" style="border:none;width:100%;height:100%;box-sizing:border-box;font:11px var(--font-main);background:transparent">';
@@ -792,9 +792,12 @@ function handleFileImport(inp){
   if(ext==='docx'){
     state.fileType='docx';
     importDocx(file);
-  } else if(ext==='xlsx'||ext==='xls'||ext==='csv'){
+  } else if(ext==='xlsx'||ext==='xls'){
     state.fileType='xlsx';
     importXlsx(file);
+  } else if(ext==='csv'){
+    state.fileType='xlsx';
+    importCsv(file);
   } else if(ext==='pptx'||ext==='ppt'){
     state.fileType='pptx';
     importPptx(file);
@@ -813,33 +816,54 @@ function importDocx(file){
   var reader=new FileReader();
   reader.onload=function(e){
     var arr=e.target.result;
-    if(typeof mammoth!=='undefined'){
-      mammoth.convertToHtml({arrayBuffer:arr}).then(function(result){
-        document.getElementById('docContent').innerHTML=result.value||'<p>(無法解析內容)</p>';
-        document.getElementById('pageDoc').innerHTML=result.value||'<p>(無法解析內容)</p>';
+    function fallbackJszip(){
+      if(typeof JSZip==='undefined'){
+        document.getElementById('docContent').innerHTML='<p>無法載入 mammoth 函式庫，DOCX 解析失敗。請嘗試匯入 TXT 或 HTML 格式。</p>';
+        document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
+        document.getElementById('statusMode').textContent='就緒';
+        return;
+      }
+      JSZip.loadAsync(arr).then(function(zip){
+        var f=zip.file('word/document.xml');
+        if(!f) throw new Error('找不到 word/document.xml');
+        return f.async('text');
+      }).then(function(xml){
+        // Better XML to text: handle paragraphs and runs
+        var text=xml
+          .replace(/<w:p[ >]/g,'\n<w:p ')
+          .replace(/<\/w:p>/g,'</w:p>\n')
+          .replace(/<w:br[^/]*/g,' ')
+          .replace(/<[^>]+>/g,'')
+          .replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'")
+          .replace(/\n{3,}/g,'\n\n').trim();
+        var html=text.split('\n').map(function(l){return l.trim()?'<p>'+escHtml(l)+'</p>':''}).join('');
+        document.getElementById('docContent').innerHTML=html||'<p>(文件內容為空)</p>';
+        document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
         updateWordCount();
         document.getElementById('statusMode').textContent='就緒';
         setTitle('文件 — '+state.fileName);
-      }).catch(function(e){
-        showError('DOCX 讀取失敗：'+e.message);
-        document.getElementById('statusMode').textContent='就緒';
-      });
-    } else {
-      // Fallback: extract raw XML text
-      JSZip.loadAsync(arr).then(function(zip){
-        return zip.file('word/document.xml').async('text');
-      }).then(function(xml){
-        var text=xml.replace(/<w:p[^>]*>/g,'\n').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
-        document.getElementById('docContent').innerHTML='<pre>'+escHtml(text)+'</pre>';
-        document.getElementById('pageDoc').innerHTML='<pre>'+escHtml(text)+'</pre>';
-        updateWordCount();
-        document.getElementById('statusMode').textContent='就緒';
-      }).catch(function(){
-        document.getElementById('docContent').innerHTML='<p>無法解析此 DOCX 檔案</p>';
+      }).catch(function(err){
+        document.getElementById('docContent').innerHTML='<p>DOCX 解析失敗：'+escHtml(err.message)+'</p>';
+        document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
         document.getElementById('statusMode').textContent='就緒';
       });
     }
+    if(typeof mammoth!=='undefined'){
+      mammoth.convertToHtml({arrayBuffer:arr}).then(function(result){
+        var html=result.value||'<p>(無法解析內容)</p>';
+        document.getElementById('docContent').innerHTML=html;
+        document.getElementById('pageDoc').innerHTML=html;
+        updateWordCount();
+        document.getElementById('statusMode').textContent='就緒';
+        setTitle('文件 — '+state.fileName);
+      }).catch(function(){
+        fallbackJszip();
+      });
+    } else {
+      fallbackJszip();
+    }
   };
+  reader.onerror=function(){ showError('檔案讀取失敗'); document.getElementById('statusMode').textContent='就緒'; };
   reader.readAsArrayBuffer(file);
 }
 function importXlsx(file){
@@ -850,9 +874,8 @@ function importXlsx(file){
       var wb=XLSX.read(e.target.result,{type:'array'});
       var ws=wb.Sheets[wb.SheetNames[0]];
       var data=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
-      if(data.length===0){data=[[]]}
-      // pad to at least 50 rows / 26 cols
-      var maxCols=Math.max(26,Math.max.apply(null,data.map(function(r){return r.length})));
+      if(!data||data.length===0){data=[[]]}
+      var maxCols=Math.max(26,Math.max.apply(null,data.map(function(r){return (r&&r.length)||0})));
       state.sheetCols=maxCols;
       state.sheetRows=Math.max(50,data.length);
       state.sheetData=[];
@@ -866,8 +889,9 @@ function importXlsx(file){
       document.getElementById('statusMode').textContent='就緒';
       setTitle('試算表 — '+state.fileName);
       document.getElementById('statusPage').textContent=wb.SheetNames[0];
-    }catch(err){showError('試算表讀取失敗：'+err.message);}
+    }catch(err){showError('試算表讀取失敗：'+err.message);document.getElementById('statusMode').textContent='就緒';}
   };
+  reader.onerror=function(){showError('檔案讀取失敗');document.getElementById('statusMode').textContent='就緒';};
   reader.readAsArrayBuffer(file);
 }
 function importPptx(file){
@@ -875,37 +899,92 @@ function importPptx(file){
   var reader=new FileReader();
   reader.onload=function(e){
     JSZip.loadAsync(e.target.result).then(function(zip){
-      var slideFiles=Object.keys(zip.files).filter(function(k){return /^ppt\/slides\/slide\d+\.xml$/.test(k)});
+      var slideFiles=Object.keys(zip.files).filter(function(k){
+        return /^ppt\/slides\/slide\d+\.xml$/i.test(k);
+      });
+      if(slideFiles.length===0){
+        slideFiles=Object.keys(zip.files).filter(function(k){
+          return /slides\/slide\d+\.xml$/i.test(k);
+        });
+      }
       slideFiles.sort(function(a,b){
-        var na=parseInt(a.match(/\d+/)[0]), nb=parseInt(b.match(/\d+/)[0]);
+        var na=parseInt((a.match(/(\d+)\.xml$/)||[0,0])[1]);
+        var nb=parseInt((b.match(/(\d+)\.xml$/)||[0,0])[1]);
         return na-nb;
       });
+      if(slideFiles.length===0) return Promise.resolve([]);
       var promises=slideFiles.map(function(sf){return zip.file(sf).async('text')});
       return Promise.all(promises);
     }).then(function(xmlArr){
-      state.slides=xmlArr.map(function(xml,i){
-        var titleMatch=xml.match(/<p:sp>[\s\S]*?<p:ph[^>]*type="title"[\s\S]*?<a:t>([^<]*)<\/a:t>/);
-        var title=titleMatch?titleMatch[1]:('投影片 '+(i+1));
-        var bodies=[];
-        var re=/<a:t>([^<]*)<\/a:t>/g, m;
-        while((m=re.exec(xml))!==null) if(m[1]!==title) bodies.push(m[1]);
-        return {title:title,content:bodies.join('\n'),bg:'#ffffff',accent:'#000080'};
-      });
-      if(state.slides.length===0) state.slides=[{title:'(空白簡報)',content:'',bg:'#ffffff',accent:'#000080'}];
+      if(!xmlArr||xmlArr.length===0){
+        state.slides=[{title:'(無法讀取投影片)',content:'此 PPTX 格式不受支援',bg:'#ffffff',accent:'#c00'}];
+      } else {
+        state.slides=xmlArr.map(function(xml,i){
+          function decodeXmlEntities(s){
+            return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
+          }
+          // Extract all text runs
+          var allTexts=[];
+          var re=/<a:t[^>]*>([^<]*)<\/a:t>/g, m;
+          while((m=re.exec(xml))!==null){
+            var t=decodeXmlEntities(m[1]);
+            if(t.trim()) allTexts.push(t);
+          }
+          // Find title via ph type attribute
+          var titleText='';
+          var titleBlock=xml.match(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<p:ph[^>]*type="(?:title|ctrTitle)"[\s\S]*?<\/p:sp>/);
+          if(titleBlock){
+            var tr=/<a:t[^>]*>([^<]*)<\/a:t>/g, tm;
+            while((tm=tr.exec(titleBlock[0]))!==null) titleText+=tm[1];
+            titleText=decodeXmlEntities(titleText).trim();
+          }
+          if(!titleText) titleText=allTexts[0]||('投影片 '+(i+1));
+          var bodyTexts=allTexts.filter(function(t){return t!==titleText});
+          return {title:titleText,content:bodyTexts.join('\n'),bg:'#ffffff',accent:'#000080'};
+        });
+      }
       state.currentSlide=0;
       renderSlideThumbs();
       showSlide(0);
       document.getElementById('statusMode').textContent='就緒';
       setTitle('簡報 — '+state.fileName);
     }).catch(function(err){
-      state.slides=[{title:'讀取失敗',content:err.message,bg:'#fff',accent:'#c00'}];
+      state.slides=[{title:'讀取失敗',content:String(err.message||err),bg:'#fff',accent:'#c00'}];
       renderSlideThumbs(); showSlide(0);
       document.getElementById('statusMode').textContent='就緒';
     });
   };
+  reader.onerror=function(){showError('檔案讀取失敗');document.getElementById('statusMode').textContent='就緒';};
   reader.readAsArrayBuffer(file);
 }
-function importTxt(file){
+function importCsv(file){
+  switchTab('sheet');
+  var reader=new FileReader();
+  reader.onload=function(e){
+    try{
+      var wb=XLSX.read(e.target.result,{type:'string'});
+      var ws=wb.Sheets[wb.SheetNames[0]];
+      var data=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+      if(data.length===0){data=[[]]}
+      var maxCols=Math.max(26,Math.max.apply(null,data.map(function(r){return r.length||0})));
+      state.sheetCols=maxCols;
+      state.sheetRows=Math.max(50,data.length);
+      state.sheetData=[];
+      for(var r=0;r<state.sheetRows;r++){
+        var row=data[r]||[];
+        var padded=[];
+        for(var c=0;c<state.sheetCols;c++) padded.push(String(row[c]!==undefined&&row[c]!==null?row[c]:''));
+        state.sheetData.push(padded);
+      }
+      renderSheet();
+      document.getElementById('statusMode').textContent='就緒';
+      setTitle('試算表 — '+state.fileName);
+      document.getElementById('statusPage').textContent=wb.SheetNames[0];
+    }catch(err){showError('CSV 讀取失敗：'+err.message);document.getElementById('statusMode').textContent='就緒';}
+  };
+  reader.onerror=function(){showError('檔案讀取失敗');document.getElementById('statusMode').textContent='就緒';};
+  reader.readAsText(file,'UTF-8');
+}
   switchTab('doc');
   showDocEditor();
   var reader=new FileReader();
