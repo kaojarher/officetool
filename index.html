@@ -788,7 +788,31 @@ function handleFileImport(inp){
   state.fileName=name;
   setTitle(name);
   document.getElementById('statusMode').textContent='正在讀取...';
-  
+
+  // Safety net: if nothing finishes in 8 seconds, reset status
+  var safetyTimer=setTimeout(function(){
+    if(document.getElementById('statusMode').textContent==='正在讀取...'){
+      document.getElementById('statusMode').textContent='就緒';
+      showError('檔案讀取逾時，請確認檔案格式是否正確，或重新整理頁面後再試。');
+    }
+  }, 8000);
+
+  // Check required libraries
+  if((ext==='docx'||ext==='xlsx'||ext==='xls'||ext==='pptx'||ext==='ppt'||ext==='csv')){
+    var missing=[];
+    if((ext==='docx')&&typeof JSZip==='undefined') missing.push('JSZip');
+    if((ext==='xlsx'||ext==='xls'||ext==='csv')&&typeof XLSX==='undefined') missing.push('XLSX');
+    if((ext==='pptx'||ext==='ppt')&&typeof JSZip==='undefined') missing.push('JSZip');
+    if(missing.length>0){
+      clearTimeout(safetyTimer);
+      document.getElementById('statusMode').textContent='就緒';
+      showError('必要函式庫尚未載入（'+missing.join('、')+'），請確認網路連線後重新整理頁面。');
+      inp.value=''; return;
+    }
+  }
+
+  state._safetyTimer=safetyTimer;
+
   if(ext==='docx'){
     state.fileType='docx';
     importDocx(file);
@@ -807,8 +831,16 @@ function handleFileImport(inp){
   } else if(ext==='html'||ext==='htm'){
     state.fileType='html';
     importHtml(file);
+  } else {
+    clearTimeout(safetyTimer);
+    document.getElementById('statusMode').textContent='就緒';
+    showError('不支援的檔案格式：.' + ext);
   }
   inp.value='';
+}
+function importDone(){
+  if(state._safetyTimer){ clearTimeout(state._safetyTimer); state._safetyTimer=null; }
+  document.getElementById('statusMode').textContent='就緒';
 }
 function importDocx(file){
   switchTab('doc');
@@ -818,17 +850,15 @@ function importDocx(file){
     var arr=e.target.result;
     function fallbackJszip(){
       if(typeof JSZip==='undefined'){
-        document.getElementById('docContent').innerHTML='<p>無法載入 mammoth 函式庫，DOCX 解析失敗。請嘗試匯入 TXT 或 HTML 格式。</p>';
+        document.getElementById('docContent').innerHTML='<p>無法載入函式庫，DOCX 解析失敗。請確認網路連線後重新整理頁面。</p>';
         document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
-        document.getElementById('statusMode').textContent='就緒';
-        return;
+        importDone(); return;
       }
       JSZip.loadAsync(arr).then(function(zip){
         var f=zip.file('word/document.xml');
         if(!f) throw new Error('找不到 word/document.xml');
         return f.async('text');
       }).then(function(xml){
-        // Better XML to text: handle paragraphs and runs
         var text=xml
           .replace(/<w:p[ >]/g,'\n<w:p ')
           .replace(/<\/w:p>/g,'</w:p>\n')
@@ -840,12 +870,12 @@ function importDocx(file){
         document.getElementById('docContent').innerHTML=html||'<p>(文件內容為空)</p>';
         document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
         updateWordCount();
-        document.getElementById('statusMode').textContent='就緒';
         setTitle('文件 — '+state.fileName);
+        importDone();
       }).catch(function(err){
-        document.getElementById('docContent').innerHTML='<p>DOCX 解析失敗：'+escHtml(err.message)+'</p>';
+        document.getElementById('docContent').innerHTML='<p>DOCX 解析失敗：'+escHtml(String(err.message||err))+'</p>';
         document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
-        document.getElementById('statusMode').textContent='就緒';
+        importDone();
       });
     }
     if(typeof mammoth!=='undefined'){
@@ -854,8 +884,8 @@ function importDocx(file){
         document.getElementById('docContent').innerHTML=html;
         document.getElementById('pageDoc').innerHTML=html;
         updateWordCount();
-        document.getElementById('statusMode').textContent='就緒';
         setTitle('文件 — '+state.fileName);
+        importDone();
       }).catch(function(){
         fallbackJszip();
       });
@@ -863,7 +893,7 @@ function importDocx(file){
       fallbackJszip();
     }
   };
-  reader.onerror=function(){ showError('檔案讀取失敗'); document.getElementById('statusMode').textContent='就緒'; };
+  reader.onerror=function(){ showError('DOCX 讀取失敗'); importDone(); };
   reader.readAsArrayBuffer(file);
 }
 function importXlsx(file){
@@ -886,12 +916,12 @@ function importXlsx(file){
         state.sheetData.push(padded);
       }
       renderSheet();
-      document.getElementById('statusMode').textContent='就緒';
       setTitle('試算表 — '+state.fileName);
       document.getElementById('statusPage').textContent=wb.SheetNames[0];
-    }catch(err){showError('試算表讀取失敗：'+err.message);document.getElementById('statusMode').textContent='就緒';}
+    }catch(err){showError('試算表讀取失敗：'+err.message);}
+    importDone();
   };
-  reader.onerror=function(){showError('檔案讀取失敗');document.getElementById('statusMode').textContent='就緒';};
+  reader.onerror=function(){showError('XLSX 讀取失敗');importDone();};
   reader.readAsArrayBuffer(file);
 }
 function importPptx(file){
@@ -923,14 +953,12 @@ function importPptx(file){
           function decodeXmlEntities(s){
             return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
           }
-          // Extract all text runs
           var allTexts=[];
           var re=/<a:t[^>]*>([^<]*)<\/a:t>/g, m;
           while((m=re.exec(xml))!==null){
             var t=decodeXmlEntities(m[1]);
             if(t.trim()) allTexts.push(t);
           }
-          // Find title via ph type attribute
           var titleText='';
           var titleBlock=xml.match(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<p:ph[^>]*type="(?:title|ctrTitle)"[\s\S]*?<\/p:sp>/);
           if(titleBlock){
@@ -946,15 +974,15 @@ function importPptx(file){
       state.currentSlide=0;
       renderSlideThumbs();
       showSlide(0);
-      document.getElementById('statusMode').textContent='就緒';
       setTitle('簡報 — '+state.fileName);
+      importDone();
     }).catch(function(err){
       state.slides=[{title:'讀取失敗',content:String(err.message||err),bg:'#fff',accent:'#c00'}];
       renderSlideThumbs(); showSlide(0);
-      document.getElementById('statusMode').textContent='就緒';
+      importDone();
     });
   };
-  reader.onerror=function(){showError('檔案讀取失敗');document.getElementById('statusMode').textContent='就緒';};
+  reader.onerror=function(){showError('PPTX 讀取失敗');importDone();};
   reader.readAsArrayBuffer(file);
 }
 function importCsv(file){
@@ -977,14 +1005,15 @@ function importCsv(file){
         state.sheetData.push(padded);
       }
       renderSheet();
-      document.getElementById('statusMode').textContent='就緒';
       setTitle('試算表 — '+state.fileName);
       document.getElementById('statusPage').textContent=wb.SheetNames[0];
-    }catch(err){showError('CSV 讀取失敗：'+err.message);document.getElementById('statusMode').textContent='就緒';}
+    }catch(err){showError('CSV 讀取失敗：'+err.message);}
+    importDone();
   };
-  reader.onerror=function(){showError('檔案讀取失敗');document.getElementById('statusMode').textContent='就緒';};
+  reader.onerror=function(){showError('CSV 讀取失敗');importDone();};
   reader.readAsText(file,'UTF-8');
 }
+function importTxt(file){
   switchTab('doc');
   showDocEditor();
   var reader=new FileReader();
@@ -994,10 +1023,11 @@ function importCsv(file){
     document.getElementById('docContent').innerHTML=html;
     document.getElementById('pageDoc').innerHTML=html;
     updateWordCount();
-    document.getElementById('statusMode').textContent='就緒';
     state.fileType='txt';
     setTitle('文件 — '+state.fileName);
+    importDone();
   };
+  reader.onerror=function(){showError('TXT 讀取失敗');importDone();};
   reader.readAsText(file,'UTF-8');
 }
 function importHtml(file){
@@ -1011,10 +1041,11 @@ function importHtml(file){
     document.getElementById('docContent').innerHTML=body;
     document.getElementById('pageDoc').innerHTML=body;
     updateWordCount();
-    document.getElementById('statusMode').textContent='就緒';
     state.fileType='html';
     setTitle('文件 — '+state.fileName);
+    importDone();
   };
+  reader.onerror=function(){showError('HTML 讀取失敗');importDone();};
   reader.readAsText(file,'UTF-8');
 }
 
