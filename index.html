@@ -1,0 +1,1279 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Office 2000 文件編輯器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --win-bg:#008080;
+  --title-start:#000080;
+  --title-end:#1084d0;
+  --toolbar:#d4d0c8;
+  --border-dark:#808080;
+  --border-light:#ffffff;
+  --border-mid:#a0a098;
+  --menu-bg:#d4d0c8;
+  --menu-hover:#000080;
+  --menu-hover-text:#fff;
+  --btn-face:#d4d0c8;
+  --content-bg:#ffffff;
+  --status-bg:#d4d0c8;
+  --cell-border:#c0c0c0;
+  --grid-header:#d4d0c8;
+  --font-main:'MS Sans Serif','Tahoma',sans-serif;
+  --font-mono:'Courier New',monospace;
+}
+body{background:var(--win-bg);font-family:var(--font-main);font-size:11px;min-height:100vh;padding:4px}
+/* Window chrome */
+.window{background:var(--toolbar);border:2px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);box-shadow:2px 2px 0 #000;min-height:calc(100vh - 8px);display:flex;flex-direction:column}
+.title-bar{background:linear-gradient(to right,var(--title-start),var(--title-end));color:#fff;padding:3px 4px;display:flex;align-items:center;justify-content:space-between;user-select:none;flex-shrink:0}
+.title-bar-text{font-weight:700;font-size:11px;display:flex;align-items:center;gap:6px}
+.title-icon{width:14px;height:14px;background:#fff;border:1px solid #888;display:flex;align-items:center;justify-content:center;font-size:9px}
+.title-btns{display:flex;gap:2px}
+.title-btn{width:16px;height:14px;background:var(--btn-face);border:1px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);font-size:9px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-weight:700}
+.title-btn:active{border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark)}
+/* Menu bar */
+.menubar{background:var(--menu-bg);border-bottom:1px solid var(--border-dark);padding:1px 2px;display:flex;align-items:center;gap:0;flex-shrink:0;position:relative;z-index:100}
+.menu-item{padding:2px 6px;cursor:default;font-size:11px;position:relative;white-space:nowrap}
+.menu-item:hover,.menu-item.active{background:var(--menu-hover);color:var(--menu-hover-text)}
+.menu-item:first-child{margin-left:2px}
+.dropdown{display:none;position:absolute;top:100%;left:0;background:var(--menu-bg);border:1px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);box-shadow:2px 2px 0 #000;min-width:160px;z-index:200}
+.dropdown.show{display:block}
+.dd-item{padding:3px 20px 3px 24px;cursor:default;white-space:nowrap;font-size:11px;position:relative}
+.dd-item:hover{background:var(--menu-hover);color:var(--menu-hover-text)}
+.dd-item.disabled{color:#808080}
+.dd-sep{border-top:1px solid var(--border-dark);border-bottom:1px solid var(--border-light);margin:2px 0}
+.dd-icon{position:absolute;left:4px;top:50%;transform:translateY(-50%);font-size:10px}
+/* Toolbars */
+.toolbar-area{background:var(--toolbar);border-bottom:1px solid var(--border-dark);padding:2px 4px;display:flex;flex-wrap:wrap;gap:2px;align-items:center;flex-shrink:0}
+.tb-sep{width:1px;height:22px;background:var(--border-dark);margin:0 3px;border-right:1px solid var(--border-light)}
+.tb-btn{min-width:22px;height:22px;background:var(--btn-face);border:1px solid transparent;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0 2px;white-space:nowrap}
+.tb-btn:hover{border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light)}
+.tb-btn:active,.tb-btn.pressed{border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);background:#b8b4ac}
+.tb-btn svg{width:16px;height:16px}
+.tb-combo{height:22px;background:#fff;border:1px solid;border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);font-family:var(--font-main);font-size:11px;padding:0 2px}
+.tb-input{height:22px;background:#fff;border:1px solid;border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);font-family:var(--font-main);font-size:11px;padding:0 4px}
+/* Tab bar */
+.tab-bar{background:var(--toolbar);border-bottom:1px solid var(--border-dark);padding:2px 4px 0;display:flex;gap:2px;flex-shrink:0}
+.tab{padding:3px 10px;background:var(--toolbar);border:1px solid;border-color:var(--border-light) var(--border-dark) transparent var(--border-light);cursor:pointer;font-size:11px;margin-bottom:-1px}
+.tab.active{background:var(--content-bg);border-bottom:1px solid var(--content-bg);font-weight:700;color:#000}
+/* Content area */
+.content-area{flex:1;display:flex;overflow:hidden;background:var(--content-bg)}
+.main-pane{flex:1;overflow:auto;position:relative}
+/* Document editor */
+#doc-editor{padding:40px 60px;min-height:100%;outline:none;font-family:'Times New Roman',serif;font-size:12pt;line-height:1.6;color:#000;background:#fff}
+#doc-editor:focus{outline:none}
+/* Page view */
+.page-view{padding:20px;background:#999;min-height:100%}
+.page{background:#fff;width:210mm;min-height:297mm;margin:0 auto 20px;padding:20mm 25mm;box-shadow:3px 3px 6px rgba(0,0,0,0.4);font-family:'Times New Roman',serif;font-size:12pt;line-height:1.6;color:#000;outline:none}
+/* Spreadsheet */
+#sheet-container{width:100%;height:100%;overflow:auto;position:relative}
+.sheet-table-wrap{overflow:auto;width:100%;height:100%}
+.sheet-header-row{display:flex;position:sticky;top:0;z-index:10}
+.col-header{background:var(--grid-header);border-right:1px solid var(--cell-border);border-bottom:2px solid var(--border-dark);min-width:80px;width:80px;height:20px;text-align:center;font-size:11px;font-weight:700;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.col-header.row-num{min-width:40px;width:40px;position:sticky;left:0;z-index:20}
+.sheet-row{display:flex}
+.sheet-row:hover .row-num-cell{background:#d0e8ff}
+.row-num-cell{background:var(--grid-header);border-right:2px solid var(--border-dark);border-bottom:1px solid var(--cell-border);min-width:40px;width:40px;height:20px;text-align:center;font-size:11px;font-weight:700;flex-shrink:0;display:flex;align-items:center;justify-content:center;position:sticky;left:0;z-index:5}
+.cell{border-right:1px solid var(--cell-border);border-bottom:1px solid var(--cell-border);min-width:80px;width:80px;height:20px;padding:0 3px;font-size:11px;overflow:hidden;white-space:nowrap;flex-shrink:0;cursor:cell}
+.cell:focus{outline:2px solid #000080;outline-offset:-1px;background:#ffffd0;z-index:1;position:relative}
+.cell.selected{background:#cce5ff}
+.cell.formula{color:#000080}
+/* Presentation */
+#ppt-container{width:100%;height:100%;overflow:auto;padding:20px;background:#6b6b6b;display:flex;flex-direction:column;align-items:center;gap:16px}
+.slide-thumb-bar{width:160px;min-height:100%;background:var(--toolbar);border-right:2px solid var(--border-dark);overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.slide-thumb{background:#fff;border:2px solid var(--border-dark);cursor:pointer;aspect-ratio:4/3;overflow:hidden;position:relative;font-size:8px;padding:4px}
+.slide-thumb.active{border-color:#000080}
+.slide-view{flex:1;overflow:auto;padding:16px;display:flex;align-items:flex-start;justify-content:center;background:#6b6b6b}
+.slide{background:#fff;width:720px;min-height:540px;position:relative;box-shadow:4px 4px 8px rgba(0,0,0,0.5);padding:40px;font-size:24px;border:1px solid var(--border-dark)}
+.slide-title{font-size:28px;font-weight:700;color:#000080;margin-bottom:16px;border-bottom:2px solid #000080;padding-bottom:8px}
+.slide-content{font-size:16px;line-height:1.8;color:#333}
+.ppt-layout{display:flex;height:100%;width:100%}
+/* Status bar */
+.statusbar{background:var(--status-bg);border-top:1px solid var(--border-dark);padding:2px 8px;font-size:11px;display:flex;gap:16px;align-items:center;flex-shrink:0}
+.status-pane{border:1px solid;border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);padding:1px 6px;min-width:100px}
+/* Formula bar */
+.formula-bar{background:var(--toolbar);border-bottom:1px solid var(--border-dark);padding:2px 4px;display:flex;align-items:center;gap:4px;flex-shrink:0}
+.name-box{width:60px;height:20px;border:1px solid;border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);font-family:var(--font-main);font-size:11px;padding:0 3px;text-align:center}
+.formula-input{flex:1;height:20px;border:1px solid;border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);font-family:var(--font-mono);font-size:11px;padding:0 4px}
+/* Format toolbar extra */
+.color-swatch{width:16px;height:14px;border:1px solid #888;cursor:pointer;margin:0 1px}
+/* File dialog overlay */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex}
+.modal-win{background:var(--toolbar);border:2px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);min-width:360px;box-shadow:4px 4px 0 rgba(0,0,0,0.5)}
+.modal-title{background:linear-gradient(to right,var(--title-start),var(--title-end));color:#fff;padding:3px 6px;font-weight:700;font-size:11px;display:flex;justify-content:space-between;align-items:center}
+.modal-body{padding:16px}
+.modal-footer{padding:8px 16px;display:flex;justify-content:flex-end;gap:6px;border-top:1px solid var(--border-dark)}
+.btn-win{padding:4px 16px;background:var(--btn-face);border:2px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);font-family:var(--font-main);font-size:11px;cursor:pointer;min-width:72px}
+.btn-win:active{border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark)}
+.btn-win.default{border-width:3px}
+.file-input-label{display:block;padding:6px 12px;background:#fff;border:1px solid;border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);cursor:pointer;text-align:center;margin:8px 0}
+.file-input-label:hover{background:#e8e8e8}
+/* Ruler */
+.ruler{height:16px;background:var(--toolbar);border-bottom:1px solid var(--border-dark);position:sticky;top:0;z-index:10;overflow:hidden;flex-shrink:0}
+/* Scrollbar styling */
+::-webkit-scrollbar{width:16px;height:16px}
+::-webkit-scrollbar-track{background:var(--toolbar)}
+::-webkit-scrollbar-thumb{background:var(--btn-face);border:1px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light)}
+::-webkit-scrollbar-button{background:var(--btn-face);border:1px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);height:16px;width:16px}
+::-webkit-scrollbar-corner{background:var(--toolbar)}
+/* Responsive */
+@media(max-width:768px){
+  body{padding:0}
+  .window{min-height:100vh;box-shadow:none;border-width:0}
+  .page{width:100%;min-height:auto;padding:10mm 12mm}
+  .slide{width:100%;min-height:auto}
+  .tb-btn{min-width:28px;height:28px}
+  .menubar{flex-wrap:wrap}
+  .col-header,.cell{min-width:60px;width:60px}
+  #doc-editor{padding:16px}
+  .slide-thumb-bar{width:90px}
+}
+/* Welcome screen */
+.welcome{padding:40px;display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center}
+.welcome h1{font-size:24px;color:#000080;font-family:'Times New Roman',serif}
+.welcome-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;width:100%;max-width:600px}
+.welcome-card{background:#fff;border:2px solid;border-color:var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);padding:16px;cursor:pointer;text-align:center;transition:none}
+.welcome-card:hover{background:#000080;color:#fff}
+.welcome-card:hover .wc-icon{color:#fff}
+.welcome-card:active{border-color:var(--border-dark) var(--border-light) var(--border-light) var(--border-dark)}
+.wc-icon{font-size:32px;display:block;margin-bottom:8px;color:#000080}
+.wc-title{font-weight:700;font-size:12px}
+.wc-desc{font-size:10px;color:#666;margin-top:4px}
+.welcome-card:hover .wc-desc{color:#ccc}
+/* Print */
+@media print{
+  body{background:#fff}
+  .window{box-shadow:none;border:none}
+  .title-bar,.menubar,.toolbar-area,.tab-bar,.statusbar,.formula-bar,.ruler{display:none}
+  .main-pane{overflow:visible}
+  .page{box-shadow:none;margin:0;width:100%}
+}
+</style>
+</head>
+<body>
+<div class="window" id="mainWindow">
+  <div class="title-bar" id="titleBar">
+    <div class="title-bar-text">
+      <span class="title-icon">📄</span>
+      <span id="titleText">Office 2000 文件編輯器 — 未命名</span>
+    </div>
+    <div class="title-btns">
+      <div class="title-btn" onclick="minimizeWin()">_</div>
+      <div class="title-btn" onclick="maximizeWin()">□</div>
+      <div class="title-btn" style="font-size:11px" onclick="closeWin()">✕</div>
+    </div>
+  </div>
+  <!-- Menu Bar -->
+  <div class="menubar" id="menuBar">
+    <div class="menu-item" onclick="toggleMenu('menuFile')">檔案(F)<div class="dropdown" id="menuFile">
+      <div class="dd-item" onclick="newDoc()"><span class="dd-icon">📄</span>開新檔案(N)</div>
+      <div class="dd-item" onclick="openFileDialog()"><span class="dd-icon">📂</span>開啟舊檔(O)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="saveFile()"><span class="dd-icon">💾</span>儲存(S)</div>
+      <div class="dd-item" onclick="saveAs()"><span class="dd-icon">💾</span>另存新檔(A)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="printDoc()"><span class="dd-icon">🖨️</span>列印(P)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="closeFile()"><span class="dd-icon">✕</span>關閉(C)</div>
+    </div></div>
+    <div class="menu-item" onclick="toggleMenu('menuEdit')">編輯(E)<div class="dropdown" id="menuEdit">
+      <div class="dd-item" onclick="document.execCommand('undo')">復原(U)</div>
+      <div class="dd-item" onclick="document.execCommand('redo')">取消復原(R)</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="document.execCommand('cut')">剪下(T)</div>
+      <div class="dd-item" onclick="document.execCommand('copy')">複製(C)</div>
+      <div class="dd-item" onclick="document.execCommand('paste')">貼上(P)</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="selectAll()">全選(A)</div>
+      <div class="dd-item" onclick="showFindDlg()">尋找與取代(H)...</div>
+    </div></div>
+    <div class="menu-item" onclick="toggleMenu('menuView')">檢視(V)<div class="dropdown" id="menuView">
+      <div class="dd-item" id="vmNormal" onclick="setView('normal')">✓ 標準模式</div>
+      <div class="dd-item" id="vmPage" onclick="setView('page')">　 整頁模式</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="toggleRuler()">尺規</div>
+      <div class="dd-item" onclick="toggleStatusBar()">狀態列</div>
+    </div></div>
+    <div class="menu-item" onclick="toggleMenu('menuInsert')">插入(I)<div class="dropdown" id="menuInsert">
+      <div class="dd-item" onclick="insertTable()">表格(T)...</div>
+      <div class="dd-item" onclick="insertImage()">圖片(P)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="insertHRule()">水平線(H)</div>
+      <div class="dd-item" onclick="insertDate()">日期與時間(D)...</div>
+    </div></div>
+    <div class="menu-item" onclick="toggleMenu('menuFormat')">格式(O)<div class="dropdown" id="menuFormat">
+      <div class="dd-item" onclick="showFontDlg()">字型(F)...</div>
+      <div class="dd-item" onclick="showParaDlg()">段落(P)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="document.execCommand('bold')">粗體(B)</div>
+      <div class="dd-item" onclick="document.execCommand('italic')">斜體(I)</div>
+      <div class="dd-item" onclick="document.execCommand('underline')">底線(U)</div>
+    </div></div>
+    <div class="menu-item" onclick="toggleMenu('menuTools')">工具(T)<div class="dropdown" id="menuTools">
+      <div class="dd-item" onclick="showWordCount()">字數統計(W)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="showAbout()">關於(A)...</div>
+    </div></div>
+    <div class="menu-item" onclick="toggleMenu('menuHelp')">說明(H)<div class="dropdown" id="menuHelp">
+      <div class="dd-item" onclick="showHelp()">Office 說明(H)...</div>
+      <div class="dd-sep"></div>
+      <div class="dd-item" onclick="showAbout()">關於 Office 2000(A)</div>
+    </div></div>
+  </div>
+  <!-- Standard Toolbar -->
+  <div class="toolbar-area" id="stdToolbar">
+    <button class="tb-btn" title="開新檔案" onclick="newDoc()">🗋</button>
+    <button class="tb-btn" title="開啟" onclick="openFileDialog()">📂</button>
+    <button class="tb-btn" title="儲存" onclick="saveFile()">💾</button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" title="列印" onclick="printDoc()">🖨️</button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" title="復原" onclick="document.execCommand('undo')">↩</button>
+    <button class="tb-btn" title="取消復原" onclick="document.execCommand('redo')">↪</button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" title="剪下" onclick="document.execCommand('cut')">✂</button>
+    <button class="tb-btn" title="複製" onclick="document.execCommand('copy')">📋</button>
+    <button class="tb-btn" title="貼上" onclick="document.execCommand('paste')">📌</button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" title="粗體" onclick="document.execCommand('bold')" id="btnBold"><b>B</b></button>
+    <button class="tb-btn" title="斜體" onclick="document.execCommand('italic')" id="btnItalic"><i>I</i></button>
+    <button class="tb-btn" title="底線" onclick="document.execCommand('underline')" id="btnUnderline"><u>U</u></button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" title="靠左" onclick="document.execCommand('justifyLeft')">≡</button>
+    <button class="tb-btn" title="置中" onclick="document.execCommand('justifyCenter')">≡</button>
+    <button class="tb-btn" title="靠右" onclick="document.execCommand('justifyRight')">≡</button>
+    <div class="tb-sep"></div>
+    <select class="tb-combo" id="fontFamily" style="width:130px" onchange="changeFontFamily(this.value)">
+      <option>新細明體</option><option>細明體</option><option>標楷體</option>
+      <option>微軟正黑體</option><option>Times New Roman</option>
+      <option>Arial</option><option>Courier New</option>
+    </select>
+    <select class="tb-combo" id="fontSize" style="width:46px" onchange="changeFontSize(this.value)">
+      <option>8</option><option>9</option><option>10</option><option selected>12</option>
+      <option>14</option><option>16</option><option>18</option><option>20</option>
+      <option>24</option><option>28</option><option>36</option><option>48</option>
+    </select>
+    <div class="tb-sep"></div>
+    <label title="匯入檔案" class="tb-btn" style="cursor:pointer;padding:0 4px">📥 匯入<input type="file" id="fileInput" accept=".docx,.xlsx,.xls,.pptx,.ppt,.txt,.csv,.html" style="display:none" onchange="handleFileImport(this)"></label>
+    <button class="tb-btn" title="匯出檔案" onclick="showExportDlg()">📤 匯出</button>
+  </div>
+  <!-- Tab Bar -->
+  <div class="tab-bar" id="tabBar">
+    <div class="tab active" id="tabDoc" onclick="switchTab('doc')">📄 文件</div>
+    <div class="tab" id="tabSheet" onclick="switchTab('sheet')">📊 試算表</div>
+    <div class="tab" id="tabPPT" onclick="switchTab('ppt')">📑 簡報</div>
+  </div>
+  <!-- Formula Bar (sheet only) -->
+  <div class="formula-bar" id="formulaBar" style="display:none">
+    <input class="name-box" id="nameBox" value="A1" readonly>
+    <span style="font-weight:700;padding:0 4px">fx</span>
+    <input class="formula-input" id="formulaInput" placeholder="輸入公式或資料" oninput="formulaEdit()">
+  </div>
+  <!-- Ruler -->
+  <div class="ruler" id="ruler" style="display:none">
+    <canvas id="rulerCanvas" height="16"></canvas>
+  </div>
+  <!-- Content Area -->
+  <div class="content-area" id="contentArea">
+    <!-- DOC PANEL -->
+    <div class="main-pane" id="docPanel">
+      <div class="welcome" id="welcomeScreen">
+        <h1>Microsoft Office 2000</h1>
+        <p style="color:#666;font-size:12px">請選擇要建立的文件類型，或使用工具列匯入現有檔案</p>
+        <div class="welcome-grid">
+          <div class="welcome-card" onclick="newDoc();switchTab('doc')">
+            <span class="wc-icon">📄</span>
+            <div class="wc-title">Word 文件</div>
+            <div class="wc-desc">建立新的文字文件</div>
+          </div>
+          <div class="welcome-card" onclick="newSheet();switchTab('sheet')">
+            <span class="wc-icon">📊</span>
+            <div class="wc-title">Excel 試算表</div>
+            <div class="wc-desc">建立新的試算表</div>
+          </div>
+          <div class="welcome-card" onclick="newPPT();switchTab('ppt')">
+            <span class="wc-icon">📑</span>
+            <div class="wc-title">PowerPoint 簡報</div>
+            <div class="wc-desc">建立新的簡報檔</div>
+          </div>
+          <div class="welcome-card" onclick="document.getElementById('fileInput').click()">
+            <span class="wc-icon">📂</span>
+            <div class="wc-title">開啟舊檔</div>
+            <div class="wc-desc">匯入 DOCX/XLSX/PPTX</div>
+          </div>
+        </div>
+        <p style="color:#888;font-size:10px;margin-top:20px">支援格式：DOCX · XLSX · XLS · PPTX · TXT · CSV · HTML</p>
+      </div>
+      <div id="docEditor" style="display:none;min-height:100%">
+        <div id="pageViewWrap" style="display:none" class="page-view">
+          <div class="page" id="pageDoc" contenteditable="true" spellcheck="true" oninput="onDocEdit()" onkeyup="updateFormatBtns()">
+            <p>在此輸入文件內容...</p>
+          </div>
+        </div>
+        <div id="normalViewWrap" style="min-height:100%">
+          <div id="docContent" contenteditable="true" spellcheck="true" style="padding:20px 40px;min-height:100%;font-family:'Times New Roman',serif;font-size:12pt;line-height:1.6;color:#000;outline:none" oninput="onDocEdit()" onkeyup="updateFormatBtns()">
+            <p>在此輸入文件內容...</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- SHEET PANEL -->
+    <div class="main-pane" id="sheetPanel" style="display:none">
+      <div id="sheetContainer">
+        <div id="sheetTableWrap" class="sheet-table-wrap"></div>
+      </div>
+    </div>
+    <!-- PPT PANEL -->
+    <div class="main-pane" id="pptPanel" style="display:none;padding:0">
+      <div class="ppt-layout">
+        <div class="slide-thumb-bar" id="slideThumbs"></div>
+        <div class="slide-view" id="slideView">
+          <div class="slide" id="currentSlide">
+            <div class="slide-title">點擊「新增投影片」開始建立簡報</div>
+            <div class="slide-content">使用左側縮圖列切換投影片</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Status Bar -->
+  <div class="statusbar" id="statusBar">
+    <div class="status-pane" id="statusMode">就緒</div>
+    <div class="status-pane" id="statusPage">第 1 頁，共 1 頁</div>
+    <div class="status-pane" id="statusWords">0 字</div>
+    <div class="status-pane" id="statusPos" style="margin-left:auto">位置：A1</div>
+  </div>
+</div>
+
+<!-- File Open Dialog -->
+<div class="modal-overlay" id="openDialog">
+  <div class="modal-win">
+    <div class="modal-title">開啟舊檔 <span style="cursor:pointer" onclick="closeDialog('openDialog')">✕</span></div>
+    <div class="modal-body">
+      <p style="margin-bottom:8px">選擇要開啟的檔案：</p>
+      <label class="file-input-label">📂 點擊選擇檔案<input type="file" accept=".docx,.xlsx,.xls,.pptx,.ppt,.txt,.csv,.html" style="display:none" onchange="handleFileImport(this);closeDialog('openDialog')"></label>
+      <p style="font-size:10px;color:#666">支援格式：DOCX、XLSX、XLS、PPTX、TXT、CSV、HTML</p>
+    </div>
+    <div class="modal-footer"><button class="btn-win" onclick="closeDialog('openDialog')">取消</button></div>
+  </div>
+</div>
+
+<!-- Export Dialog -->
+<div class="modal-overlay" id="exportDialog">
+  <div class="modal-win">
+    <div class="modal-title">另存新檔 / 匯出 <span style="cursor:pointer" onclick="closeDialog('exportDialog')">✕</span></div>
+    <div class="modal-body">
+      <p style="margin-bottom:8px">選擇匯出格式：</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px" id="exportBtns"></div>
+    </div>
+    <div class="modal-footer"><button class="btn-win" onclick="closeDialog('exportDialog')">取消</button></div>
+  </div>
+</div>
+
+<!-- Find/Replace Dialog -->
+<div class="modal-overlay" id="findDialog">
+  <div class="modal-win">
+    <div class="modal-title">尋找與取代 <span style="cursor:pointer" onclick="closeDialog('findDialog')">✕</span></div>
+    <div class="modal-body">
+      <table style="font-size:11px;border-collapse:collapse;width:100%">
+        <tr><td style="padding:4px">尋找：</td><td><input type="text" id="findText" class="tb-input" style="width:200px"></td></tr>
+        <tr><td style="padding:4px">取代為：</td><td><input type="text" id="replaceText" class="tb-input" style="width:200px"></td></tr>
+      </table>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-win default" onclick="doFind()">尋找下一個</button>
+      <button class="btn-win" onclick="doReplace()">取代</button>
+      <button class="btn-win" onclick="doReplaceAll()">全部取代</button>
+      <button class="btn-win" onclick="closeDialog('findDialog')">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- Word Count Dialog -->
+<div class="modal-overlay" id="wordCountDialog">
+  <div class="modal-win">
+    <div class="modal-title">字數統計 <span style="cursor:pointer" onclick="closeDialog('wordCountDialog')">✕</span></div>
+    <div class="modal-body" id="wordCountBody" style="font-size:11px;line-height:2"></div>
+    <div class="modal-footer"><button class="btn-win default" onclick="closeDialog('wordCountDialog')">確定</button></div>
+  </div>
+</div>
+
+<!-- About Dialog -->
+<div class="modal-overlay" id="aboutDialog">
+  <div class="modal-win" style="min-width:300px">
+    <div class="modal-title">關於 Office 2000 <span style="cursor:pointer" onclick="closeDialog('aboutDialog')">✕</span></div>
+    <div class="modal-body" style="text-align:center;padding:24px">
+      <div style="font-size:36px;margin-bottom:8px">🗂️</div>
+      <div style="font-size:16px;font-weight:700;color:#000080">Microsoft Office 2000</div>
+      <div style="font-size:11px;color:#666;margin-top:8px">版本 9.0 Build 3821</div>
+      <div style="font-size:10px;color:#888;margin-top:12px">支援 DOCX · XLSX · PPTX 讀寫<br>響應式設計 · 純前端實作</div>
+    </div>
+    <div class="modal-footer"><button class="btn-win default" onclick="closeDialog('aboutDialog')">確定</button></div>
+  </div>
+</div>
+
+<!-- Insert Table Dialog -->
+<div class="modal-overlay" id="tableDialog">
+  <div class="modal-win">
+    <div class="modal-title">插入表格 <span style="cursor:pointer" onclick="closeDialog('tableDialog')">✕</span></div>
+    <div class="modal-body">
+      <table style="font-size:11px;border-collapse:collapse">
+        <tr><td style="padding:4px">列數：</td><td><input type="number" id="tblRows" value="3" min="1" max="50" class="tb-input" style="width:60px"></td></tr>
+        <tr><td style="padding:4px">欄數：</td><td><input type="number" id="tblCols" value="3" min="1" max="20" class="tb-input" style="width:60px"></td></tr>
+      </table>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-win default" onclick="doInsertTable()">確定</button>
+      <button class="btn-win" onclick="closeDialog('tableDialog')">取消</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+var state = {
+  currentTab: 'welcome',
+  docMode: 'normal',
+  docModified: false,
+  sheetData: [],
+  sheetRows: 50, sheetCols: 26,
+  selectedCell: {r:0,c:0},
+  slides: [],
+  currentSlide: 0,
+  fileName: '未命名',
+  fileType: 'docx',
+  rulerVisible: false
+};
+
+// ============================================================
+// MENU
+// ============================================================
+document.addEventListener('click', function(e){
+  if(!e.target.closest('.menu-item')) closeAllMenus();
+});
+function toggleMenu(id){
+  var all = document.querySelectorAll('.dropdown');
+  var target = document.getElementById(id);
+  var wasOpen = target.classList.contains('show');
+  all.forEach(function(d){d.classList.remove('show')});
+  if(!wasOpen) target.classList.add('show');
+}
+function closeAllMenus(){
+  document.querySelectorAll('.dropdown').forEach(function(d){d.classList.remove('show')});
+}
+
+// ============================================================
+// TABS
+// ============================================================
+function switchTab(tab){
+  closeAllMenus();
+  var tabs = ['doc','sheet','ppt'];
+  tabs.forEach(function(t){
+    document.getElementById('tab'+t.charAt(0).toUpperCase()+t.slice(1)).classList.remove('active');
+  });
+  document.getElementById('docPanel').style.display='none';
+  document.getElementById('sheetPanel').style.display='none';
+  document.getElementById('pptPanel').style.display='none';
+  document.getElementById('formulaBar').style.display='none';
+  
+  if(tab==='doc'){
+    document.getElementById('tabDoc').classList.add('active');
+    document.getElementById('docPanel').style.display='';
+    document.getElementById('statusPos').style.display='none';
+  } else if(tab==='sheet'){
+    document.getElementById('tabSheet').classList.add('active');
+    document.getElementById('sheetPanel').style.display='';
+    document.getElementById('formulaBar').style.display='';
+    document.getElementById('statusPos').style.display='';
+    if(state.sheetData.length===0) initSheet();
+  } else if(tab==='ppt'){
+    document.getElementById('tabPPT').classList.add('active');
+    document.getElementById('pptPanel').style.display='';
+    document.getElementById('statusPos').style.display='none';
+    if(state.slides.length===0) initPPT();
+  }
+  state.currentTab = tab;
+}
+document.getElementById('tabDoc').id = 'tabDoc';
+
+// fix tab IDs
+document.querySelectorAll('.tab').forEach(function(t,i){
+  var ids=['tabDoc','tabSheet','tabPPT'];
+  t.id=ids[i];
+});
+
+// ============================================================
+// DOCUMENT EDITOR
+// ============================================================
+function showDocEditor(){
+  document.getElementById('welcomeScreen').style.display='none';
+  document.getElementById('docEditor').style.display='';
+}
+function getDocEditor(){
+  return state.docMode==='page'
+    ? document.getElementById('pageDoc')
+    : document.getElementById('docContent');
+}
+function newDoc(){
+  showDocEditor();
+  switchTab('doc');
+  var ed = document.getElementById('docContent');
+  var pg = document.getElementById('pageDoc');
+  ed.innerHTML='<p>在此輸入文件內容...</p>';
+  pg.innerHTML='<p>在此輸入文件內容...</p>';
+  state.fileName='未命名文件';
+  state.fileType='docx';
+  setTitle('文件 — '+state.fileName);
+  updateWordCount();
+}
+function onDocEdit(){
+  state.docModified=true;
+  updateWordCount();
+  updateStatus();
+}
+function updateWordCount(){
+  var ed = getDocEditor();
+  if(!ed) return;
+  var txt = ed.innerText||'';
+  var words = txt.trim().split(/\s+/).filter(function(w){return w.length>0}).length;
+  var chars = txt.replace(/\s/g,'').length;
+  document.getElementById('statusWords').textContent = chars+'字 '+words+'詞';
+}
+function setView(mode){
+  state.docMode=mode;
+  var nw=document.getElementById('normalViewWrap');
+  var pw=document.getElementById('pageViewWrap');
+  if(mode==='page'){
+    nw.style.display='none'; pw.style.display='';
+    // sync content
+    document.getElementById('pageDoc').innerHTML=document.getElementById('docContent').innerHTML;
+  } else {
+    nw.style.display=''; pw.style.display='none';
+    document.getElementById('docContent').innerHTML=document.getElementById('pageDoc').innerHTML;
+  }
+  document.getElementById('vmNormal').textContent = (mode==='normal'?'✓ ':'　 ')+'標準模式';
+  document.getElementById('vmPage').textContent = (mode==='page'?'✓ ':'　 ')+'整頁模式';
+}
+function updateFormatBtns(){
+  document.getElementById('btnBold').classList.toggle('pressed', document.queryCommandState('bold'));
+  document.getElementById('btnItalic').classList.toggle('pressed', document.queryCommandState('italic'));
+  document.getElementById('btnUnderline').classList.toggle('pressed', document.queryCommandState('underline'));
+}
+function changeFontFamily(f){ document.execCommand('fontName',false,f); }
+function changeFontSize(s){ document.execCommand('fontSize',false,s>7?7:s<1?1:Math.round((s-8)/2)+1); }
+function selectAll(){
+  var ed=getDocEditor();
+  if(ed){ ed.focus(); document.execCommand('selectAll'); }
+}
+function insertHRule(){
+  var ed=getDocEditor(); if(!ed)return;
+  ed.focus(); document.execCommand('insertHTML',false,'<hr>');
+}
+function insertDate(){
+  var ed=getDocEditor(); if(!ed)return;
+  ed.focus(); document.execCommand('insertText',false, new Date().toLocaleDateString('zh-TW'));
+}
+function insertImage(){
+  var inp=document.createElement('input');
+  inp.type='file'; inp.accept='image/*';
+  inp.onchange=function(){
+    var file=inp.files[0]; if(!file)return;
+    var r=new FileReader();
+    r.onload=function(e){
+      var ed=getDocEditor(); if(!ed)return;
+      ed.focus();
+      document.execCommand('insertHTML',false,'<img src="'+e.target.result+'" style="max-width:100%;height:auto">');
+    };
+    r.readAsDataURL(file);
+  };
+  inp.click();
+}
+
+// ============================================================
+// SPREADSHEET
+// ============================================================
+function initSheet(){
+  state.sheetRows=50; state.sheetCols=26;
+  state.sheetData=[];
+  for(var r=0;r<state.sheetRows;r++){
+    state.sheetData.push(new Array(state.sheetCols).fill(''));
+  }
+  renderSheet();
+}
+function colLabel(i){
+  var s=''; i++;
+  while(i>0){s=String.fromCharCode(64+(i%26||26))+s;i=Math.floor((i-1)/26);}
+  return s;
+}
+function renderSheet(){
+  var wrap=document.getElementById('sheetTableWrap');
+  var cols=state.sheetCols, rows=state.sheetData.length;
+  var html='<div style="display:inline-block;min-width:100%">';
+  // Header row
+  html+='<div class="sheet-header-row" style="background:var(--toolbar)">';
+  html+='<div class="col-header row-num" style="position:sticky;left:0;z-index:20"></div>';
+  for(var c=0;c<cols;c++){
+    html+='<div class="col-header">'+colLabel(c)+'</div>';
+  }
+  html+='</div>';
+  // Data rows
+  for(var r=0;r<rows;r++){
+    html+='<div class="sheet-row" data-row="'+r+'">';
+    html+='<div class="row-num-cell">'+(r+1)+'</div>';
+    for(var c=0;c<cols;c++){
+      var val=state.sheetData[r][c]||'';
+      var cls='cell'+(val.startsWith('=')?'  formula':'');
+      html+='<input class="'+cls+'" data-r="'+r+'" data-c="'+c+
+            '" value="'+val.replace(/"/g,'&quot;')+
+            '" onkeydown="cellKeyDown(event,'+r+','+c+')" onfocus="cellFocus('+r+','+c+')" onblur="cellBlur('+r+','+c+')" oninput="cellInput(this,'+r+','+c+')" style="border:none;width:100%;height:100%;box-sizing:border-box;font:11px var(--font-main);background:transparent">';
+    }
+    html+='</div>';
+  }
+  html+='</div>';
+  wrap.innerHTML=html;
+  updateCellRef();
+}
+function cellFocus(r,c){
+  state.selectedCell={r:r,c:c};
+  var val=state.sheetData[r]&&state.sheetData[r][c]?state.sheetData[r][c]:'';
+  document.getElementById('formulaInput').value=val;
+  document.getElementById('nameBox').value=colLabel(c)+(r+1);
+  document.getElementById('statusPos').textContent='位置：'+colLabel(c)+(r+1);
+}
+function cellBlur(r,c){
+  var input=document.querySelector('[data-r="'+r+'"][data-c="'+c+'"]');
+  if(input) commitCell(input,r,c);
+}
+function cellInput(el,r,c){
+  state.sheetData[r][c]=el.value;
+  document.getElementById('formulaInput').value=el.value;
+}
+function commitCell(el,r,c){
+  var val=el.value;
+  state.sheetData[r][c]=val;
+  if(val.startsWith('=')){
+    var result=evalFormula(val.slice(1),r,c);
+    el.style.color=isNaN(result)?'#800':'#000080';
+    el.setAttribute('title',val);
+    // show computed value visually but keep formula in data
+    el.setAttribute('data-display',result);
+  } else {
+    el.style.color='';
+    el.removeAttribute('title');
+  }
+}
+function evalFormula(expr,row,col){
+  // resolve cell refs
+  var resolved=expr.toUpperCase().replace(/([A-Z]+)(\d+)/g,function(m,cl,rn){
+    var ci=0; for(var i=0;i<cl.length;i++) ci=ci*26+(cl.charCodeAt(i)-64);
+    ci--; var ri=parseInt(rn)-1;
+    var v=(state.sheetData[ri]&&state.sheetData[ri][ci])||0;
+    return isNaN(v)?'"'+v+'"':v;
+  });
+  // SUM function
+  resolved=resolved.replace(/SUM\(([^)]+)\)/g,function(m,range){
+    var nums=range.split(',').map(function(s){return parseFloat(s)||0});
+    return nums.reduce(function(a,b){return a+b},0);
+  });
+  // AVERAGE
+  resolved=resolved.replace(/AVERAGE\(([^)]+)\)/g,function(m,range){
+    var nums=range.split(',').map(function(s){return parseFloat(s)||0});
+    return nums.reduce(function(a,b){return a+b},0)/nums.length;
+  });
+  try{return Function('"use strict";return ('+resolved+')')();}
+  catch(e){return '#ERR';}
+}
+function formulaEdit(){
+  var val=document.getElementById('formulaInput').value;
+  var r=state.selectedCell.r, c=state.selectedCell.c;
+  state.sheetData[r][c]=val;
+  var inp=document.querySelector('[data-r="'+r+'"][data-c="'+c+'"]');
+  if(inp) inp.value=val;
+}
+function cellKeyDown(e,r,c){
+  var maxR=state.sheetData.length-1, maxC=state.sheetCols-1;
+  var nr=r,nc=c;
+  if(e.key==='Enter'||e.key==='ArrowDown') nr=Math.min(r+1,maxR);
+  else if(e.key==='ArrowUp') nr=Math.max(r-1,0);
+  else if(e.key==='Tab'||(e.key==='ArrowRight'&&!e.shiftKey)) nc=Math.min(c+1,maxC);
+  else if(e.key==='ArrowLeft'||(e.key==='Tab'&&e.shiftKey)) nc=Math.max(c-1,0);
+  else return;
+  e.preventDefault();
+  var next=document.querySelector('[data-r="'+nr+'"][data-c="'+nc+'"]');
+  if(next) next.focus();
+}
+function updateCellRef(){
+  document.getElementById('nameBox').value='A1';
+  document.getElementById('formulaInput').value='';
+}
+function newSheet(){
+  switchTab('sheet');
+  initSheet();
+  state.fileName='未命名試算表';
+  state.fileType='xlsx';
+  setTitle('試算表 — '+state.fileName);
+}
+
+// ============================================================
+// PRESENTATION
+// ============================================================
+function initPPT(){
+  state.slides=[
+    {title:'投影片 1',content:'點擊此處輸入內容',bg:'#ffffff',accent:'#000080'},
+    {title:'投影片 2',content:'',bg:'#ffffff',accent:'#000080'}
+  ];
+  state.currentSlide=0;
+  renderSlideThumbs();
+  showSlide(0);
+}
+function newPPT(){
+  switchTab('ppt');
+  state.slides=[{title:'新簡報',content:'點擊此處輸入內容',bg:'#ffffff',accent:'#000080'}];
+  state.currentSlide=0;
+  state.fileName='未命名簡報';
+  state.fileType='pptx';
+  setTitle('簡報 — '+state.fileName);
+  renderSlideThumbs();
+  showSlide(0);
+}
+function renderSlideThumbs(){
+  var bar=document.getElementById('slideThumbs');
+  bar.innerHTML='<div style="font-size:10px;font-weight:700;padding:2px 0 6px;color:#333">投影片</div>';
+  state.slides.forEach(function(s,i){
+    var d=document.createElement('div');
+    d.className='slide-thumb'+(i===state.currentSlide?' active':'');
+    d.innerHTML='<div style="font-size:7px;font-weight:700;color:#000080;margin-bottom:2px">'+escHtml(s.title||('投影片 '+(i+1)))+'</div><div style="font-size:6px;color:#666">'+(s.content||'').substring(0,40)+'</div>';
+    d.onclick=function(){showSlide(i)};
+    bar.appendChild(d);
+  });
+  // Add slide button
+  var btn=document.createElement('button');
+  btn.className='btn-win';
+  btn.style.cssText='margin-top:8px;width:100%;font-size:10px';
+  btn.textContent='+ 新投影片';
+  btn.onclick=addSlide;
+  bar.appendChild(btn);
+}
+function showSlide(idx){
+  state.currentSlide=idx;
+  var s=state.slides[idx];
+  var sv=document.getElementById('currentSlide');
+  sv.innerHTML='<div class="slide-title" contenteditable="true" onblur="saveSlideTitle(this,'+idx+')" style="border-bottom:2px solid '+s.accent+';color:'+s.accent+'">'+escHtml(s.title||('投影片 '+(idx+1)))+'</div><div class="slide-content" contenteditable="true" onblur="saveSlideContent(this,'+idx+')">'+escHtml(s.content||'點擊此處輸入內容')+'</div>';
+  renderSlideThumbs();
+  document.getElementById('statusPage').textContent='第 '+(idx+1)+' 頁，共 '+state.slides.length+' 頁';
+}
+function saveSlideTitle(el,idx){ state.slides[idx].title=el.innerText; renderSlideThumbs(); }
+function saveSlideContent(el,idx){ state.slides[idx].content=el.innerText; }
+function addSlide(){
+  state.slides.push({title:'新投影片',content:'',bg:'#ffffff',accent:'#000080'});
+  showSlide(state.slides.length-1);
+}
+
+// ============================================================
+// FILE IMPORT
+// ============================================================
+function handleFileImport(inp){
+  var file=inp.files[0]; if(!file)return;
+  var name=file.name;
+  var ext=name.split('.').pop().toLowerCase();
+  state.fileName=name;
+  setTitle(name);
+  document.getElementById('statusMode').textContent='正在讀取...';
+  
+  if(ext==='docx'){
+    state.fileType='docx';
+    importDocx(file);
+  } else if(ext==='xlsx'||ext==='xls'||ext==='csv'){
+    state.fileType='xlsx';
+    importXlsx(file);
+  } else if(ext==='pptx'||ext==='ppt'){
+    state.fileType='pptx';
+    importPptx(file);
+  } else if(ext==='txt'){
+    state.fileType='txt';
+    importTxt(file);
+  } else if(ext==='html'||ext==='htm'){
+    state.fileType='html';
+    importHtml(file);
+  }
+  inp.value='';
+}
+function importDocx(file){
+  switchTab('doc');
+  showDocEditor();
+  var reader=new FileReader();
+  reader.onload=function(e){
+    var arr=e.target.result;
+    if(typeof mammoth!=='undefined'){
+      mammoth.convertToHtml({arrayBuffer:arr}).then(function(result){
+        document.getElementById('docContent').innerHTML=result.value||'<p>(無法解析內容)</p>';
+        document.getElementById('pageDoc').innerHTML=result.value||'<p>(無法解析內容)</p>';
+        updateWordCount();
+        document.getElementById('statusMode').textContent='就緒';
+        setTitle('文件 — '+state.fileName);
+      }).catch(function(e){
+        showError('DOCX 讀取失敗：'+e.message);
+        document.getElementById('statusMode').textContent='就緒';
+      });
+    } else {
+      // Fallback: extract raw XML text
+      JSZip.loadAsync(arr).then(function(zip){
+        return zip.file('word/document.xml').async('text');
+      }).then(function(xml){
+        var text=xml.replace(/<w:p[^>]*>/g,'\n').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+        document.getElementById('docContent').innerHTML='<pre>'+escHtml(text)+'</pre>';
+        document.getElementById('pageDoc').innerHTML='<pre>'+escHtml(text)+'</pre>';
+        updateWordCount();
+        document.getElementById('statusMode').textContent='就緒';
+      }).catch(function(){
+        document.getElementById('docContent').innerHTML='<p>無法解析此 DOCX 檔案</p>';
+        document.getElementById('statusMode').textContent='就緒';
+      });
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+function importXlsx(file){
+  switchTab('sheet');
+  var reader=new FileReader();
+  reader.onload=function(e){
+    try{
+      var wb=XLSX.read(e.target.result,{type:'array'});
+      var ws=wb.Sheets[wb.SheetNames[0]];
+      var data=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+      if(data.length===0){data=[[]]}
+      // pad to at least 50 rows / 26 cols
+      var maxCols=Math.max(26,Math.max.apply(null,data.map(function(r){return r.length})));
+      state.sheetCols=maxCols;
+      state.sheetRows=Math.max(50,data.length);
+      state.sheetData=[];
+      for(var r=0;r<state.sheetRows;r++){
+        var row=data[r]||[];
+        var padded=[];
+        for(var c=0;c<state.sheetCols;c++) padded.push(String(row[c]!==undefined&&row[c]!==null?row[c]:''));
+        state.sheetData.push(padded);
+      }
+      renderSheet();
+      document.getElementById('statusMode').textContent='就緒';
+      setTitle('試算表 — '+state.fileName);
+      document.getElementById('statusPage').textContent=wb.SheetNames[0];
+    }catch(err){showError('試算表讀取失敗：'+err.message);}
+  };
+  reader.readAsArrayBuffer(file);
+}
+function importPptx(file){
+  switchTab('ppt');
+  var reader=new FileReader();
+  reader.onload=function(e){
+    JSZip.loadAsync(e.target.result).then(function(zip){
+      var slideFiles=Object.keys(zip.files).filter(function(k){return /^ppt\/slides\/slide\d+\.xml$/.test(k)});
+      slideFiles.sort(function(a,b){
+        var na=parseInt(a.match(/\d+/)[0]), nb=parseInt(b.match(/\d+/)[0]);
+        return na-nb;
+      });
+      var promises=slideFiles.map(function(sf){return zip.file(sf).async('text')});
+      return Promise.all(promises);
+    }).then(function(xmlArr){
+      state.slides=xmlArr.map(function(xml,i){
+        var titleMatch=xml.match(/<p:sp>[\s\S]*?<p:ph[^>]*type="title"[\s\S]*?<a:t>([^<]*)<\/a:t>/);
+        var title=titleMatch?titleMatch[1]:('投影片 '+(i+1));
+        var bodies=[];
+        var re=/<a:t>([^<]*)<\/a:t>/g, m;
+        while((m=re.exec(xml))!==null) if(m[1]!==title) bodies.push(m[1]);
+        return {title:title,content:bodies.join('\n'),bg:'#ffffff',accent:'#000080'};
+      });
+      if(state.slides.length===0) state.slides=[{title:'(空白簡報)',content:'',bg:'#ffffff',accent:'#000080'}];
+      state.currentSlide=0;
+      renderSlideThumbs();
+      showSlide(0);
+      document.getElementById('statusMode').textContent='就緒';
+      setTitle('簡報 — '+state.fileName);
+    }).catch(function(err){
+      state.slides=[{title:'讀取失敗',content:err.message,bg:'#fff',accent:'#c00'}];
+      renderSlideThumbs(); showSlide(0);
+      document.getElementById('statusMode').textContent='就緒';
+    });
+  };
+  reader.readAsArrayBuffer(file);
+}
+function importTxt(file){
+  switchTab('doc');
+  showDocEditor();
+  var reader=new FileReader();
+  reader.onload=function(e){
+    var text=e.target.result;
+    var html=text.split('\n').map(function(l){return '<p>'+escHtml(l)+'</p>'}).join('');
+    document.getElementById('docContent').innerHTML=html;
+    document.getElementById('pageDoc').innerHTML=html;
+    updateWordCount();
+    document.getElementById('statusMode').textContent='就緒';
+    state.fileType='txt';
+    setTitle('文件 — '+state.fileName);
+  };
+  reader.readAsText(file,'UTF-8');
+}
+function importHtml(file){
+  switchTab('doc');
+  showDocEditor();
+  var reader=new FileReader();
+  reader.onload=function(e){
+    var parser=new DOMParser();
+    var doc=parser.parseFromString(e.target.result,'text/html');
+    var body=doc.body.innerHTML||'';
+    document.getElementById('docContent').innerHTML=body;
+    document.getElementById('pageDoc').innerHTML=body;
+    updateWordCount();
+    document.getElementById('statusMode').textContent='就緒';
+    state.fileType='html';
+    setTitle('文件 — '+state.fileName);
+  };
+  reader.readAsText(file,'UTF-8');
+}
+
+// ============================================================
+// EXPORT / SAVE
+// ============================================================
+function saveFile(){ showExportDlg(); }
+function saveAs(){ showExportDlg(); }
+function showExportDlg(){
+  var btnsDiv=document.getElementById('exportBtns');
+  btnsDiv.innerHTML='';
+  var formats=[];
+  if(state.currentTab==='doc'||state.currentTab==='welcome'){
+    formats=[
+      {label:'💾 存為 DOCX',fn:exportDocx},
+      {label:'📄 存為 TXT',fn:exportTxt},
+      {label:'🌐 存為 HTML',fn:exportHtml},
+      {label:'🖨️ 列印/PDF',fn:printDoc}
+    ];
+  } else if(state.currentTab==='sheet'){
+    formats=[
+      {label:'💾 存為 XLSX',fn:exportXlsx},
+      {label:'📊 存為 CSV',fn:exportCsv}
+    ];
+  } else if(state.currentTab==='ppt'){
+    formats=[
+      {label:'💾 存為 PPTX',fn:exportPptx},
+      {label:'📄 存為 TXT',fn:exportPptTxt},
+      {label:'🌐 存為 HTML',fn:exportPptHtml}
+    ];
+  }
+  formats.forEach(function(f){
+    var btn=document.createElement('button');
+    btn.className='btn-win';
+    btn.style.cssText='width:100%;text-align:left;margin-bottom:2px';
+    btn.textContent=f.label;
+    btn.onclick=function(){closeDialog('exportDialog');f.fn();};
+    btnsDiv.appendChild(btn);
+  });
+  document.getElementById('exportDialog').classList.add('show');
+}
+function exportDocx(){
+  // Build minimal DOCX using JSZip
+  var ed=getDocEditor();
+  var htmlContent=ed?ed.innerHTML:'';
+  var paragraphs=[];
+  var div=document.createElement('div');
+  div.innerHTML=htmlContent;
+  var nodes=div.querySelectorAll('p,h1,h2,h3,h4,div,br');
+  if(nodes.length===0){
+    paragraphs.push(makeWPara(div.innerText));
+  } else {
+    nodes.forEach(function(n){
+      var text=n.innerText||'';
+      var isBold=n.tagName.match(/H[1-4]/)?true:false;
+      var sz=n.tagName==='H1'?28:n.tagName==='H2'?24:n.tagName==='H3'?20:n.tagName==='H4'?16:24;
+      paragraphs.push(makeWPara(text,isBold,sz));
+    });
+  }
+  var docXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<w:document xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" '+
+    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '+
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">\n<w:body>\n'+
+    paragraphs.join('\n')+
+    '\n<w:sectPr/>\n</w:body>\n</w:document>';
+  var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'+
+    '</Relationships>';
+  var wordRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+  var contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+    '<Default Extension="xml" ContentType="application/xml"/>'+
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
+    '</Types>';
+  var zip=new JSZip();
+  zip.file('_rels/.rels',rels);
+  zip.file('[Content_Types].xml',contentTypes);
+  zip.file('word/document.xml',docXml);
+  zip.file('word/_rels/document.xml.rels',wordRels);
+  zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}).then(function(blob){
+    downloadBlob(blob, (state.fileName.replace(/\.[^.]+$/,'')||'文件')+'.docx');
+  });
+}
+function makeWPara(text,bold,sz){
+  var rPr=''; if(bold) rPr+='<w:b/>'; if(sz) rPr+='<w:sz w:val="'+(sz*2)+'"/>';
+  return '<w:p><w:r>'+(rPr?'<w:rPr>'+rPr+'</w:rPr>':'')+
+    '<w:t xml:space="preserve">'+escXml(text)+'</w:t></w:r></w:p>';
+}
+function exportTxt(){
+  var ed=getDocEditor();
+  var text=ed?(ed.innerText||ed.textContent):'';
+  downloadBlob(new Blob([text],{type:'text/plain;charset=utf-8'}),
+    (state.fileName.replace(/\.[^.]+$/,'')||'文件')+'.txt');
+}
+function exportHtml(){
+  var ed=getDocEditor();
+  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+escHtml(state.fileName)+'</title></head><body>'+
+    (ed?ed.innerHTML:'')+'</body></html>';
+  downloadBlob(new Blob([html],{type:'text/html;charset=utf-8'}),
+    (state.fileName.replace(/\.[^.]+$/,'')||'文件')+'.html');
+}
+function exportXlsx(){
+  var data=state.sheetData.map(function(row){
+    return row.map(function(c){
+      var n=parseFloat(c);
+      return (!isNaN(n)&&c!=='')?n:c;
+    });
+  });
+  // trim trailing empty rows/cols
+  while(data.length>0&&data[data.length-1].every(function(c){return c===''})) data.pop();
+  var wb=XLSX.utils.book_new();
+  var ws=XLSX.utils.aoa_to_sheet(data);
+  XLSX.utils.book_append_sheet(wb,ws,'Sheet1');
+  var buf=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+  downloadBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
+    (state.fileName.replace(/\.[^.]+$/,'')||'試算表')+'.xlsx');
+}
+function exportCsv(){
+  var lines=state.sheetData.map(function(row){
+    return row.map(function(c){
+      return c.includes(',')||c.includes('"')||c.includes('\n')?'"'+c.replace(/"/g,'""')+'"':c;
+    }).join(',');
+  });
+  while(lines.length>0&&lines[lines.length-1].replace(/,/g,'')==='') lines.pop();
+  downloadBlob(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}),
+    (state.fileName.replace(/\.[^.]+$/,'')||'試算表')+'.csv');
+}
+function exportPptx(){
+  // Build minimal PPTX
+  var zip=new JSZip();
+  var ns='xmlns="http://schemas.openxmlformats.org/presentationml/2006/main" '+
+         'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '+
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  // Presentation
+  var slideRefs=state.slides.map(function(s,i){
+    return '<p:sldId id="'+(256+i)+'" r:id="rId'+(i+1)+'"/>';
+  }).join('');
+  var pptXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<p:presentation '+ns+' xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">\n'+
+    '<p:sldMasterIdLst/>\n<p:sldSz cx="9144000" cy="6858000"/>\n'+
+    '<p:sldIdLst>'+slideRefs+'</p:sldIdLst>\n</p:presentation>';
+  zip.file('ppt/presentation.xml',pptXml);
+  // Slides
+  state.slides.forEach(function(s,i){
+    var xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+      '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '+
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '+
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">\n'+
+      '<p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="Title"/>\n'+
+      '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>\n'+
+      '<p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>\n'+
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>'+escXml(s.title||'')+'</a:t></a:r></a:p></p:txBody>\n'+
+      '</p:sp>\n<p:sp><p:nvSpPr><p:cNvPr id="2" name="Body"/>\n'+
+      '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>\n'+
+      '<p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr>\n'+
+      '<p:txBody><a:bodyPr/><a:lstStyle/>'+
+      (s.content||'').split('\n').map(function(l){
+        return '<a:p><a:r><a:t>'+escXml(l)+'</a:t></a:r></a:p>';
+      }).join('')+
+      '</p:txBody></p:sp></p:spTree></p:cSld>\n</p:sld>';
+    zip.file('ppt/slides/slide'+(i+1)+'.xml',xml);
+    var slideRel='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+    zip.file('ppt/slides/_rels/slide'+(i+1)+'.xml.rels',slideRel);
+  });
+  // Rels
+  var pptRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    state.slides.map(function(s,i){
+      return '<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide'+(i+1)+'.xml"/>';
+    }).join('')+'</Relationships>';
+  zip.file('ppt/_rels/presentation.xml.rels',pptRels);
+  var appRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>'+
+    '</Relationships>';
+  zip.file('_rels/.rels',appRels);
+  var ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+    '<Default Extension="xml" ContentType="application/xml"/>'+
+    '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'+
+    state.slides.map(function(s,i){
+      return '<Override PartName="/ppt/slides/slide'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
+    }).join('')+'</Types>';
+  zip.file('[Content_Types].xml',ct);
+  zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'}).then(function(blob){
+    downloadBlob(blob,(state.fileName.replace(/\.[^.]+$/,'')||'簡報')+'.pptx');
+  });
+}
+function exportPptTxt(){
+  var text=state.slides.map(function(s,i){
+    return '=== 投影片 '+(i+1)+' ===\n'+s.title+'\n'+s.content;
+  }).join('\n\n');
+  downloadBlob(new Blob([text],{type:'text/plain;charset=utf-8'}),
+    (state.fileName.replace(/\.[^.]+$/,'')||'簡報')+'.txt');
+}
+function exportPptHtml(){
+  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+escHtml(state.fileName)+'</title>'+
+    '<style>body{font-family:Arial,sans-serif;background:#333;padding:20px}.slide{background:#fff;width:720px;min-height:540px;padding:40px;margin:20px auto;box-shadow:4px 4px 8px rgba(0,0,0,0.5)}.title{font-size:28px;font-weight:bold;color:#000080;border-bottom:2px solid #000080;padding-bottom:8px;margin-bottom:16px}.content{font-size:16px;line-height:1.8;white-space:pre-line}</style></head><body>'+
+    state.slides.map(function(s){
+      return '<div class="slide"><div class="title">'+escHtml(s.title||'')+'</div><div class="content">'+escHtml(s.content||'')+'</div></div>';
+    }).join('')+'</body></html>';
+  downloadBlob(new Blob([html],{type:'text/html;charset=utf-8'}),
+    (state.fileName.replace(/\.[^.]+$/,'')||'簡報')+'.html');
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+function downloadBlob(blob,filename){
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement('a');
+  a.href=url; a.download=filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){document.body.removeChild(a);URL.revokeObjectURL(url)},100);
+}
+function escHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escXml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;'); }
+function setTitle(t){ document.getElementById('titleText').textContent=t; }
+function showError(msg){ alert(msg); }
+function updateStatus(){
+  if(state.currentTab==='doc'){
+    var ed=getDocEditor();
+    if(ed){
+      var txt=ed.innerText||'';
+      document.getElementById('statusWords').textContent=(txt.replace(/\s/g,'').length)+'字';
+    }
+  }
+}
+function printDoc(){ window.print(); }
+function closeFile(){
+  document.getElementById('welcomeScreen').style.display='';
+  document.getElementById('docEditor').style.display='none';
+  switchTab('doc'); // show welcome
+  state.currentTab='welcome';
+}
+
+// ============================================================
+// DIALOGS
+// ============================================================
+function closeDialog(id){ document.getElementById(id).classList.remove('show'); }
+function openFileDialog(){ document.getElementById('openDialog').classList.add('show'); }
+function showFindDlg(){ closeAllMenus(); document.getElementById('findDialog').classList.add('show'); }
+function showWordCount(){
+  closeAllMenus();
+  var ed=getDocEditor(); var txt=ed?(ed.innerText||''):'';
+  var chars=txt.length, noSpace=txt.replace(/\s/g,'').length;
+  var words=txt.trim().split(/\s+/).filter(function(w){return w.length>0}).length;
+  var lines=txt.split('\n').length;
+  var paras=(ed?ed.querySelectorAll('p').length:0)||lines;
+  document.getElementById('wordCountBody').innerHTML=
+    '<table style="font-size:11px;border-collapse:collapse;width:100%">'+
+    '<tr><td style="padding:3px 8px">頁數</td><td style="padding:3px 8px">1</td></tr>'+
+    '<tr><td style="padding:3px 8px">段落數</td><td>'+paras+'</td></tr>'+
+    '<tr><td style="padding:3px 8px">行數</td><td>'+lines+'</td></tr>'+
+    '<tr><td style="padding:3px 8px">字詞數</td><td>'+words+'</td></tr>'+
+    '<tr><td style="padding:3px 8px">字元數 (含空格)</td><td>'+chars+'</td></tr>'+
+    '<tr><td style="padding:3px 8px">字元數 (不含空格)</td><td>'+noSpace+'</td></tr>'+
+    '</table>';
+  document.getElementById('wordCountDialog').classList.add('show');
+}
+function showAbout(){ closeAllMenus(); document.getElementById('aboutDialog').classList.add('show'); }
+function showHelp(){ showAbout(); }
+function showFontDlg(){
+  closeAllMenus();
+  var f=prompt('字型名稱：','Times New Roman'); if(f) document.execCommand('fontName',false,f);
+  var s=prompt('字型大小（pt）：','12'); if(s) document.execCommand('fontSize',false,Math.min(7,Math.max(1,Math.round((parseInt(s)-8)/2)+1)));
+}
+function showParaDlg(){ closeAllMenus(); alert('段落設定功能（在此版本中由格式工具列操作）'); }
+function insertTable(){ closeAllMenus(); document.getElementById('tableDialog').classList.add('show'); }
+function doInsertTable(){
+  closeDialog('tableDialog');
+  var rows=parseInt(document.getElementById('tblRows').value)||3;
+  var cols=parseInt(document.getElementById('tblCols').value)||3;
+  var html='<table border="1" style="border-collapse:collapse;width:100%;margin:8px 0">';
+  for(var r=0;r<rows;r++){
+    html+='<tr>';
+    for(var c=0;c<cols;c++) html+='<td style="padding:4px 8px;min-width:60px">&nbsp;</td>';
+    html+='</tr>';
+  }
+  html+='</table><p></p>';
+  var ed=getDocEditor();
+  if(ed){ed.focus();document.execCommand('insertHTML',false,html);}
+}
+function doFind(){
+  var text=document.getElementById('findText').value;
+  if(!text)return;
+  window.find(text);
+}
+function doReplace(){
+  var find=document.getElementById('findText').value;
+  var rep=document.getElementById('replaceText').value;
+  if(!find)return;
+  var ed=getDocEditor(); if(!ed)return;
+  var html=ed.innerHTML;
+  ed.innerHTML=html.replace(new RegExp(escRegex(find),'g'),rep);
+}
+function doReplaceAll(){ doReplace(); }
+function escRegex(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
+function toggleRuler(){
+  state.rulerVisible=!state.rulerVisible;
+  document.getElementById('ruler').style.display=state.rulerVisible?'':'none';
+  if(state.rulerVisible) drawRuler();
+}
+function toggleStatusBar(){
+  var sb=document.getElementById('statusBar');
+  sb.style.display=sb.style.display==='none'?'':'none';
+}
+function drawRuler(){
+  var c=document.getElementById('rulerCanvas');
+  if(!c) return;
+  c.width=document.getElementById('ruler').offsetWidth;
+  var ctx=c.getContext('2d');
+  ctx.fillStyle='#d4d0c8'; ctx.fillRect(0,0,c.width,16);
+  ctx.fillStyle='#000'; ctx.font='9px Arial';
+  for(var i=0;i<c.width;i+=20){
+    var h=(i%100===0)?10:(i%50===0)?7:4;
+    ctx.fillRect(i,16-h,1,h);
+    if(i%100===0&&i>0) ctx.fillText(Math.round(i/37.8)+'cm',i+2,11);
+  }
+}
+
+// Window controls (cosmetic)
+function minimizeWin(){ document.getElementById('contentArea').style.display=document.getElementById('contentArea').style.display==='none'?'':'none'; }
+function maximizeWin(){}
+function closeWin(){ if(confirm('確定要關閉編輯器？')) document.getElementById('mainWindow').style.display='none'; }
+
+// Close modals clicking overlay
+document.querySelectorAll('.modal-overlay').forEach(function(o){
+  o.addEventListener('click',function(e){if(e.target===o) o.classList.remove('show');});
+});
+
+// Init
+setTitle('Office 2000 文件編輯器 — 未命名');
+</script>
+</body>
+</html>
